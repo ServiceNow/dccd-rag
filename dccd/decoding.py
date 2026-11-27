@@ -6,7 +6,9 @@ so every column of Table 1 and Table 2 reproduces:
 
 * Every mode except ``zeroshot`` builds the same ``[closed, full, doc_1..doc_n]``
   (n+2) stream batch; streams are left-padded together and advanced with a shared
-  KV cache, and the chosen token is replayed on all streams.
+  KV cache, and the chosen token is replayed on all streams. ``minimal_streams``
+  (off by default) instead advances only the streams a method reads; the runtime
+  table (Table 9) is measured with it.
 * Logits are normalised to log-probs (``z - logsumexp(z)``) and a
   ``LogitsProcessorList`` (top-p 0.95 nucleus + a ``<think>`` ban) is applied to
   all streams before the per-mode combination. Combinations fall back to the
@@ -59,6 +61,9 @@ BASELINE_MODES = ("full", "zeroshot", "cad", "adacad", "cocoa", "dvd")
 DCCD_MODES = ("dccd", "fixed_gate", "token_only", "doc_only", "random")
 # DCCD-family modes that use the document-level support probe (token_only drops it).
 Q_MODES = tuple(m for m in DCCD_MODES if m != "token_only")
+# Slice of the [closed, full, doc_1..doc_n] batch that a method actually reads
+# (GenConfig.minimal_streams). Modes not listed read every stream.
+MINIMAL_STREAMS = {"full": (1, 2), "cad": (0, 2), "adacad": (0, 2), "cocoa": (0, 2)}
 
 
 @dataclass
@@ -83,6 +88,12 @@ class GenConfig:
     # Record, for DCCD-family modes, the positive/negative document and the
     # gate eps chosen at every step (no effect on the output).
     return_trace: bool = False
+    # Advance only the streams a method reads: 1 for ``full``, 2 for ``cad`` /
+    # ``adacad`` / ``cocoa``; DVD and the DCCD family always need all n+2. Off by
+    # default, because the paper's runs padded every method to the same
+    # (n+2)-stream batch and a different batch can change low-order bf16 bits.
+    # Used for the runtime measurements (paper Table 9).
+    minimal_streams: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -215,6 +226,10 @@ def generate(model, tokenizer, example, cfg: GenConfig) -> dict:
     per_doc = [CONTEXTUAL_PROMPT.format(question=example.question, search_results=fd)
                for fd in formatted]
     raw_batch = [closed, full] + per_doc
+    single_stream = False
+    if cfg.minimal_streams and cfg.mode in MINIMAL_STREAMS:
+        raw_batch = raw_batch[slice(*MINIMAL_STREAMS[cfg.mode])]
+        single_stream = len(raw_batch) == 1
     batch = [apply_chat_template(tokenizer, p, cfg.enable_thinking, cfg.no_chat_template)
              for p in raw_batch]
 
@@ -263,7 +278,9 @@ def generate(model, tokenizer, example, cfg: GenConfig) -> dict:
         logp = raw - raw.logsumexp(dim=-1, keepdim=True)         # log-probs
         proc = processors(input_ids, logp.clone())               # warped + think-banned
 
-        if cfg.mode in BASELINE_MODES:
+        if single_stream:                       # minimal_streams + full: only stream
+            final = proc[0]
+        elif cfg.mode in BASELINE_MODES:
             final = _combine_baseline(cfg.mode, proc, n)
         else:
             # DCCD-family uses the SAME processed log-probs as the baselines for

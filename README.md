@@ -297,6 +297,7 @@ python scripts/verify_data.py --download --fid_dir <FiD>/open_domain_data  # + N
 ```bash
 bash scripts/reproduce_main.sh qwen3.5-2b       # Table 1; also qwen3.5-9b, phi3-medium
 bash scripts/reproduce_ablation.sh              # Table 2 (Qwen3.5-2B)
+python scripts/measure_runtime.py               # Table 9 (runtime, 20 sampled questions per setting)
 ```
 
 **3. Evaluate.**
@@ -329,7 +330,7 @@ python scripts/evaluate.py --metric judge results/qwen3.5-2b/drqa*/*.json   # DR
 
 - **Environment.** The paper's runs used a single NVIDIA H100 80GB in bfloat16 with `torch==2.10.0`, `transformers==5.5.0` and `flash-attn==2.8.3` (pinned in [`requirements.txt`](requirements.txt)). Greedy bf16 decoding is deterministic, but its low-order bits depend on the GPU, the attention kernels and the library versions. In particular, Qwen3.5's linear-attention layers can use optional kernel packages (`flash-linear-attention`, `causal-conv1d`), and which of these the paper's environment had is not recorded. On other setups a small fraction of greedy tokens may differ, which moves scores by small amounts.
 - **Faithfulness checks.** The decoding loop is the one checked token for token against stored predictions from the paper's runs (Qwen3.5-2B, NQ@10, every method and ablation). Before release we also ran the released code and the original research runner side by side on CPU, with tiny random models and synthetic examples in bfloat16: all six methods, the four ablations and zero-shot gave identical outputs. That side-by-side check is not part of the shipped test suite, which runs without the research code.
-- **One batch for all modes.** Every mode except zero-shot runs the same batch of streams (closed-book, full context and each document), so different methods see numerically identical streams. As a result, `full` costs about as much as `dccd` here. Zero-shot uses Hugging Face `generate` on the question alone, as in the paper.
+- **One batch for all modes.** Every mode except zero-shot runs the same batch of streams (closed-book, full context and each document), so different methods see numerically identical streams. As a result, `full` takes about as long as `dvd` here. Pass `--minimal_streams` to advance only the streams a method reads (1 for `full`, 2 for `cad`, `adacad` and `cocoa`); the paper's runtime table (Table 9) is measured that way. Zero-shot uses Hugging Face `generate` on the question alone, as in the paper.
 - **First-sentence stopping.** By default, generation stops once the first sentence is complete. This gives the same first sentence as generating all 60 tokens and truncating, only faster. Use `--no_stop_first_sentence` to get the raw full-length generations.
 - **Phi-3-medium.** Its Hugging Face config needs a small in-memory fix to load with Transformers 5, which the loader applies automatically.
 
@@ -347,7 +348,7 @@ dccd-rag/
 │   ├── data.py           #   dataset loaders (DRQA, NQ, TriviaQA, PopQA, RetrievalQA)
 │   ├── eval.py           #   str-em, first-sentence truncation, LLM judge
 │   └── prompts.py        #   prompt templates
-├── scripts/              # run_decoding.py, evaluate.py, reproduce_*.sh, data download/verify
+├── scripts/              # run_decoding.py, evaluate.py, reproduce_*.sh, measure_runtime.py, data download/verify
 ├── examples/             # quickstart.py
 ├── data/                 # DRQA (+ downloaded datasets); see data/README.md
 ├── drqa/                 # DRQA construction pipeline + text-only DRBench source

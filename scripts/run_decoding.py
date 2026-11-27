@@ -62,6 +62,10 @@ def parse_args():
                         "first sentence. Default stops at the first sentence, which gives "
                         "the identical first_sentence(prediction) used by eval but faster; "
                         "use this flag to reproduce the raw full-length generations.")
+    p.add_argument("--minimal_streams", action="store_true",
+                   help="advance only the streams a method reads (1 for full, 2 for cad/"
+                        "adacad/cocoa) instead of the paper's (n+2)-stream batch. Faster "
+                        "for those methods; a few greedy tokens may differ in bf16.")
     p.add_argument("--return_trace", action="store_true",
                    help="DCCD-family modes: store the per-step positive/negative document "
                         "and gate eps in each output record")
@@ -99,6 +103,7 @@ def main():
         no_chat_template=args.no_chat_template,
         stop_first_sentence=not args.no_stop_first_sentence,
         return_trace=args.return_trace,
+        minimal_streams=args.minimal_streams,
         random_seed=args.random_seed,
     )
 
